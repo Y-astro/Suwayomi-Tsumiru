@@ -464,4 +464,74 @@ void main() {
     expect(book.batches, hasLength(1));
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'single-column merged-bar selection enter and clear preserves ScrollableState and offset',
+    (tester) async {
+      final manyChapters = [
+        for (var i = 1; i <= 30; i++) _chapter(id: i),
+      ];
+      await _pumpDesktop(
+        tester,
+        size: const Size(760, 700),
+        chapters: manyChapters,
+      );
+
+      final scrollableFinder = find.descendant(
+        of: find.byType(MangaDetailsScreen),
+        matching: find.byType(Scrollable),
+      );
+      final beforeState = tester.state<ScrollableState>(scrollableFinder.first);
+      beforeState.position.jumpTo(200);
+      await tester.pumpAndSettle();
+      final offsetBefore = beforeState.position.pixels;
+      expect(offsetBefore, greaterThan(100));
+
+      await tester.longPress(find.byType(ChapterListTile).at(1));
+      await tester.pumpAndSettle();
+
+      final duringState = tester.state<ScrollableState>(scrollableFinder.first);
+      expect(identical(duringState, beforeState), isTrue);
+      expect((duringState.position.pixels - offsetBefore).abs(), lessThanOrEqualTo(1.0));
+      expect(find.byIcon(FluentIcons.dismiss_24_regular), findsWidgets);
+
+      await tester.tap(find.byIcon(FluentIcons.dismiss_24_regular).first);
+      await tester.pumpAndSettle();
+
+      final afterState = tester.state<ScrollableState>(scrollableFinder.first);
+      expect(identical(afterState, beforeState), isTrue);
+      expect((afterState.position.pixels - offsetBefore).abs(), lessThanOrEqualTo(1.0));
+      expect(find.byIcon(FluentIcons.dismiss_24_regular), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'wide two-column selection, resize while selecting, and merged-bar-disabled selection work without overflow',
+    (tester) async {
+      final manyChapters = [
+        for (var i = 1; i <= 20; i++) _chapter(id: i),
+      ];
+      await _pumpDesktop(
+        tester,
+        size: const Size(1400, 900),
+        chapters: manyChapters,
+      );
+
+      await _selectRange(tester, 'Chapter 2', 'Chapter 4');
+      expect(find.byIcon(FluentIcons.dismiss_24_regular), findsWidgets);
+      expect(tester.takeException(), isNull);
+
+      // Resize across single-column boundary while selecting.
+      tester.view.physicalSize = const Size(760, 700);
+      await tester.pumpAndSettle();
+      expect(find.byIcon(FluentIcons.dismiss_24_regular), findsWidgets);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.byIcon(FluentIcons.dismiss_24_regular).first);
+      await tester.pumpAndSettle();
+      expect(find.byIcon(FluentIcons.dismiss_24_regular), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

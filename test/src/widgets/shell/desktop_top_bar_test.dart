@@ -893,4 +893,21 @@ void main() {
     expect(banner.left, greaterThanOrEqualTo(rail.right));
     expect(banner.left, lessThan(1400));
   });
+
+  testWidgets('titleTopBarSlot forwards slotKey to TopBarSlot', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        child: _app(
+          titleTopBarSlot(
+            topBar: true,
+            slotKey: 'selection',
+            title: const Text('2 selected'),
+            child: const SizedBox(),
+          ),
+        ),
+      ),
+    );
+    final slot = tester.widget<TopBarSlot>(find.byType(TopBarSlot));
+    expect(slot.slotKey, 'selection');
+  });
 }

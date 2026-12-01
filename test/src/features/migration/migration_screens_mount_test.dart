@@ -36,6 +36,8 @@ import 'package:tsumiru/src/features/migration/data/migration_repository.dart';
 import 'package:tsumiru/src/features/migration/domain/migration_models.dart';
 import 'package:tsumiru/src/features/migration/presentation/screens/migration_bulk_run_screen.dart';
 import 'package:tsumiru/src/features/migration/presentation/screens/migration_global_search_screen.dart';
+import 'package:tsumiru/src/features/migration/presentation/screens/migration_source_picker_screen.dart';
+import 'package:tsumiru/src/widgets/desktop/desktop_top_bar.dart';
 import 'package:tsumiru/src/features/offline/data/background/catchup_work_spec.dart';
 import 'package:tsumiru/src/features/offline/data/offline_server_identity_repository.dart';
 import 'package:tsumiru/src/global_providers/global_providers.dart';
@@ -562,4 +564,87 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  testWidgets(
+    'MigrationSourceMangaScreen merged-bar selection enter and clear preserves ScrollableState and offset',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(900, 700);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          authCredentialsStoreProvider.overrideWith(_MigrationSession.new),
+          libraryMangaListProvider.overrideWith(
+            (ref) async => [
+              for (var i = 1; i <= 30; i++)
+                testManga().copyWith(
+                  id: i,
+                  title: 'Source Manga $i',
+                  sourceId: '1',
+                ),
+            ],
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => Column(
+                  children: [
+                    if (showsMergedTopBar(context)) const DesktopTopBar(),
+                    const Expanded(
+                      child: MigrationSourceMangaScreen(
+                        data: MigrationSourceMangaData(
+                          sourceId: '1',
+                          sourceName: 'Source One',
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final scrollableFinder = find.descendant(
+        of: find.byType(MigrationSourceMangaScreen),
+        matching: find.byType(Scrollable),
+      );
+      final beforeState = tester.state<ScrollableState>(scrollableFinder.first);
+      beforeState.position.jumpTo(200);
+      await tester.pumpAndSettle();
+      final offsetBefore = beforeState.position.pixels;
+      expect(offsetBefore, greaterThan(100));
+
+      await tester.longPress(find.textContaining('Source Manga ').at(3));
+      await tester.pumpAndSettle();
+
+      final duringState = tester.state<ScrollableState>(scrollableFinder.first);
+      expect(identical(duringState, beforeState), isTrue);
+      expect((duringState.position.pixels - offsetBefore).abs(), lessThanOrEqualTo(1.0));
+
+      await tester.tap(find.byIcon(FluentIcons.dismiss_24_regular).first);
+      await tester.pumpAndSettle();
+
+      final afterState = tester.state<ScrollableState>(scrollableFinder.first);
+      expect(identical(afterState, beforeState), isTrue);
+      expect((afterState.position.pixels - offsetBefore).abs(), lessThanOrEqualTo(1.0));
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 }
