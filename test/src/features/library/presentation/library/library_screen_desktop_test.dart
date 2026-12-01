@@ -71,6 +71,8 @@ Future<ProviderContainer> _pumpLibrary(
   required Size surface,
   bool withManga = false,
   List<Fragment$CategoryDto>? categories,
+  bool categoriesLoading = false,
+  void Function()? onLibraryBuild,
 }) async {
   final visibleCategories =
       categories ?? [_category(1, 'One'), _category(2, 'Two')];
@@ -90,18 +92,23 @@ Future<ProviderContainer> _pumpLibrary(
       syncYomiSettingsProvider.overrideWithValue(const AsyncData(null)),
       settledDefaultCategoryIdProvider.overrideWithValue(1),
       nonZeroCategoryListProvider.overrideWithValue(
-        AsyncData(visibleCategories),
+        categoriesLoading
+            ? const AsyncLoading()
+            : AsyncData(visibleCategories),
       ),
       visibleCategoryListProvider.overrideWithValue(
-        AsyncData(visibleCategories),
+        categoriesLoading
+            ? const AsyncLoading()
+            : AsyncData(visibleCategories),
       ),
       categoryMangaListProvider.overrideWith(
         (ref, categoryId) async => <Fragment$MangaDto>[],
       ),
       // The sticky search bar gates on the whole-library list being loaded.
-      libraryMangaListProvider.overrideWith(
-        (ref) async => <Fragment$MangaDto>[],
-      ),
+      libraryMangaListProvider.overrideWith((ref) async {
+        onLibraryBuild?.call();
+        return <Fragment$MangaDto>[];
+      }),
       categoryMangaListWithQueryAndFilterProvider(
         categoryId: 1,
       ).overrideWithValue(
@@ -159,7 +166,11 @@ Future<ProviderContainer> _pumpLibrary(
       ),
     ),
   );
-  await tester.pumpAndSettle();
+  if (categoriesLoading) {
+    await tester.pump();
+  } else {
+    await tester.pumpAndSettle();
+  }
   return container;
 }
 
@@ -254,5 +265,21 @@ void main() {
       expect(tabs.index, 1);
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets(
+      'starts libraryMangaListProvider before categories finish loading',
+      (tester) async {
+        var libraryBuilds = 0;
+        await _pumpLibrary(
+          tester,
+          surface: const Size(1400, 980),
+          categoriesLoading: true,
+          onLibraryBuild: () => libraryBuilds++,
+        );
+
+        expect(libraryBuilds, 1);
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }

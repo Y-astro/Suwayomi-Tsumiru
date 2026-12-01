@@ -207,6 +207,9 @@ class LibraryScreen extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final groupType =
         ref.watch(libraryGroupTypeProvider) ?? kDefaultLibraryGroupType;
+    // Tabs mount their lists only once categories have loaded; asking for the
+    // library here runs both queries side by side instead of one after the other.
+    ref.listen(libraryMangaListProvider, (_, _) {});
 
     return groupType == LibraryGroup.byDefault
         ? _DefaultLibraryScreen(categoryId: categoryId)
