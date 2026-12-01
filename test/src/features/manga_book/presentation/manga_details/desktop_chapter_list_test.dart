@@ -528,9 +528,28 @@ void main() {
       expect(find.byIcon(FluentIcons.dismiss_24_regular), findsWidgets);
       expect(tester.takeException(), isNull);
 
+      // Compact layout gives selection actions back to the page AppBar.
+      tester.view.physicalSize = const Size(480, 800);
+      await tester.pumpAndSettle();
+      expect(find.byType(DesktopTopBar), findsNothing);
+      final appBar = find.byType(AppBar);
+      expect(appBar, findsOneWidget);
+      expect(
+        find.descendant(of: appBar, matching: find.text('3 selected')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: appBar,
+          matching: find.byIcon(FluentIcons.select_all_on_24_regular),
+        ),
+        findsOneWidget,
+      );
+
       await tester.tap(find.byIcon(FluentIcons.dismiss_24_regular).first);
       await tester.pumpAndSettle();
       expect(find.byIcon(FluentIcons.dismiss_24_regular), findsNothing);
+      expect(find.text('3 selected'), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );

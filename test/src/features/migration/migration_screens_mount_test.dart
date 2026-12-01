@@ -37,12 +37,12 @@ import 'package:tsumiru/src/features/migration/domain/migration_models.dart';
 import 'package:tsumiru/src/features/migration/presentation/screens/migration_bulk_run_screen.dart';
 import 'package:tsumiru/src/features/migration/presentation/screens/migration_global_search_screen.dart';
 import 'package:tsumiru/src/features/migration/presentation/screens/migration_source_picker_screen.dart';
-import 'package:tsumiru/src/widgets/desktop/desktop_top_bar.dart';
 import 'package:tsumiru/src/features/offline/data/background/catchup_work_spec.dart';
 import 'package:tsumiru/src/features/offline/data/offline_server_identity_repository.dart';
 import 'package:tsumiru/src/global_providers/global_providers.dart';
 import 'package:tsumiru/src/graphql/__generated__/schema.graphql.dart';
 import 'package:tsumiru/src/l10n/generated/app_localizations.dart';
+import 'package:tsumiru/src/widgets/desktop/desktop_top_bar.dart';
 import 'package:tsumiru/src/widgets/server_image.dart';
 
 import '../manga_book/reader/reader_test_fixtures.dart';
@@ -637,12 +637,31 @@ void main() {
       expect(identical(duringState, beforeState), isTrue);
       expect((duringState.position.pixels - offsetBefore).abs(), lessThanOrEqualTo(1.0));
 
-      await tester.tap(find.byIcon(FluentIcons.dismiss_24_regular).first);
+      final topBar = find.byType(DesktopTopBar);
+      final invertSelection = find.descendant(
+        of: topBar,
+        matching: find.byIcon(FluentIcons.arrow_swap_24_regular),
+      );
+      expect(find.descendant(of: topBar, matching: find.text('1')), findsOneWidget);
+      expect(invertSelection, findsOneWidget);
+      expect(find.widgetWithText(FilledButton, 'Migrate'), findsOneWidget);
+      await tester.tap(
+        find.descendant(
+          of: topBar,
+          matching: find.byIcon(FluentIcons.dismiss_24_regular),
+        ),
+      );
       await tester.pumpAndSettle();
 
       final afterState = tester.state<ScrollableState>(scrollableFinder.first);
       expect(identical(afterState, beforeState), isTrue);
       expect((afterState.position.pixels - offsetBefore).abs(), lessThanOrEqualTo(1.0));
+      expect(
+        find.descendant(of: topBar, matching: find.text('Source One')),
+        findsOneWidget,
+      );
+      expect(invertSelection, findsNothing);
+      expect(find.widgetWithText(FilledButton, 'Migrate'), findsNothing);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },
