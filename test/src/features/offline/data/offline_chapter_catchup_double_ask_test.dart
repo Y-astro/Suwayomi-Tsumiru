@@ -54,6 +54,7 @@ class _EmptyUpdatesRepository extends UpdatesRepository {
     int pageNo = 0,
     UpdatesFilter filter = kNoUpdatesFilter,
     int? offset,
+    List<int> excludedMangaIds = const [],
   }) async => null;
 }
 

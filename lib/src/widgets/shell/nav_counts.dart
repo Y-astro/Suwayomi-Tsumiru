@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../constants/navigation_bar_data.dart';
 import '../../features/library/presentation/library/controller/library_manga_list.dart';
 import '../../features/manga_book/data/updates/updates_repository.dart';
+import '../../features/manga_book/presentation/updates/controller/dropped_updates_manga_ids.dart';
 import '../../features/offline/data/server_reachability.dart';
 
 typedef NavCounts = ({int library, int? updates});
@@ -26,7 +27,11 @@ final updatesUnreadChapterCountProvider = FutureProvider.autoDispose<int?>((
       ref.watch(serverUnreachableProvider) || ref.watch(viewOfflineNowProvider);
   if (offline) return null;
 
-  return ref.watch(updatesRepositoryProvider).getUnreadUpdateChapterCount();
+  final repository = ref.watch(updatesRepositoryProvider);
+  final exclusions = droppedUpdatesMangaIds(ref, library);
+  return repository.getUnreadUpdateChapterCount(
+    excludedMangaIds: exclusions is List<int> ? exclusions : await exclusions,
+  );
 });
 
 final navCountsProvider = Provider.autoDispose<NavCounts?>((ref) {

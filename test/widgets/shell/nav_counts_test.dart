@@ -42,7 +42,9 @@ class _CountingUpdatesRepository extends UpdatesRepository {
   Completer<int?>? pendingCompleter;
 
   @override
-  Future<int?> getUnreadUpdateChapterCount() async {
+  Future<int?> getUnreadUpdateChapterCount({
+    List<int> excludedMangaIds = const [],
+  }) async {
     countCalls++;
     if (pendingCompleter != null) {
       return await pendingCompleter!.future;

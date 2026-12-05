@@ -55,24 +55,29 @@ typedef UpdatesPage = ({List<ChapterWithMangaDto> nodes, bool hasNextPage});
 Input$BooleanFilterInput? _equals(bool? value) =>
     value == null ? null : Input$BooleanFilterInput(equalTo: value);
 
-Input$ChapterFilterInput updatesFilterInput(UpdatesFilter filter) =>
-    Input$ChapterFilterInput(
-      inLibrary: Input$BooleanFilterInput(equalTo: true),
-      isDownloaded: _equals(filter.downloaded),
-      isRead: filter.unread == null ? null : _equals(!filter.unread!),
-      isBookmarked: _equals(filter.bookmarked),
-      // Finished chapters count as neither started nor not-started (updatesView.sq).
-      and: filter.started == null
-          ? null
-          : [
-              Input$ChapterFilterInput(isRead: _equals(false)),
-              Input$ChapterFilterInput(
-                lastPageRead: filter.started!
-                    ? Input$IntFilterInput(greaterThan: 0)
-                    : Input$IntFilterInput(equalTo: 0),
-              ),
-            ],
-    );
+Input$ChapterFilterInput updatesFilterInput(
+  UpdatesFilter filter, {
+  List<int> excludedMangaIds = const [],
+}) => Input$ChapterFilterInput(
+  inLibrary: Input$BooleanFilterInput(equalTo: true),
+  mangaId: excludedMangaIds.isEmpty
+      ? null
+      : Input$IntFilterInput(notIn: excludedMangaIds),
+  isDownloaded: _equals(filter.downloaded),
+  isRead: filter.unread == null ? null : _equals(!filter.unread!),
+  isBookmarked: _equals(filter.bookmarked),
+  // Finished chapters count as neither started nor not-started (updatesView.sq).
+  and: filter.started == null
+      ? null
+      : [
+          Input$ChapterFilterInput(isRead: _equals(false)),
+          Input$ChapterFilterInput(
+            lastPageRead: filter.started!
+                ? Input$IntFilterInput(greaterThan: 0)
+                : Input$IntFilterInput(equalTo: 0),
+          ),
+        ],
+);
 
 class UpdatesRepository {
   const UpdatesRepository(this.client, this.subscriptionClient);
@@ -81,7 +86,9 @@ class UpdatesRepository {
   final GraphQLClient subscriptionClient;
 
   /// Count unread chapters in the Updates feed without fetching chapter rows.
-  Future<int?> getUnreadUpdateChapterCount() async {
+  Future<int?> getUnreadUpdateChapterCount({
+    List<int> excludedMangaIds = const [],
+  }) async {
     final result = await client.query(
       QueryOptions(
         operationName: 'GetChapterWithMangaPageUnreadCount',
@@ -95,14 +102,12 @@ query GetChapterWithMangaPageUnreadCount($filter: ChapterFilterInput) {
 ''',
         ),
         variables: {
-          'filter': updatesFilterInput(
-            (
-              downloaded: null,
-              unread: true,
-              started: null,
-              bookmarked: null,
-            ),
-          ).toJson(),
+          'filter': updatesFilterInput((
+            downloaded: null,
+            unread: true,
+            started: null,
+            bookmarked: null,
+          ), excludedMangaIds: excludedMangaIds).toJson(),
         },
         fetchPolicy: FetchPolicy.noCache,
       ),
@@ -118,9 +123,12 @@ query GetChapterWithMangaPageUnreadCount($filter: ChapterFilterInput) {
     int pageNo = 0,
     UpdatesFilter filter = kNoUpdatesFilter,
     int? offset,
+    List<int> excludedMangaIds = const [],
   }) async {
     final page = await _getRecentChaptersWindow(
-      offset ?? pageNo * updatesPageSize, filter,
+      offset ?? pageNo * updatesPageSize,
+      filter,
+      excludedMangaIds,
     );
     return page == null ? null : splitPageWindow(page.nodes, updatesPageSize);
   }
@@ -128,12 +136,16 @@ query GetChapterWithMangaPageUnreadCount($filter: ChapterFilterInput) {
   Future<ChapterPageWithMangaDto?> _getRecentChaptersWindow(
     int offset,
     UpdatesFilter filter,
+    List<int> excludedMangaIds,
   ) =>
       client
           .query$GetChapterWithMangaPage(
             Options$Query$GetChapterWithMangaPage(
               variables: Variables$Query$GetChapterWithMangaPage(
-                filter: updatesFilterInput(filter),
+                filter: updatesFilterInput(
+                  filter,
+                  excludedMangaIds: excludedMangaIds,
+                ),
                 first: updatesPageSize + 1,
                 offset: offset,
                 order: [

@@ -5,6 +5,7 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -44,6 +45,7 @@ import '../../widgets/update_status_popup_menu.dart';
 import '../manga_details/controller/manga_details_controller.dart';
 import '../manga_details/widgets/chapter_selection_header.dart';
 import '../reader/controller/reader_controller.dart';
+import 'controller/dropped_updates_manga_ids.dart';
 import 'controller/updates_filter_controller.dart';
 import 'controller/updates_grouping_controller.dart';
 import 'widgets/chapter_manga_grouped_tile.dart';
@@ -576,11 +578,13 @@ class UpdatesScreen extends HookConsumerWidget {
     int pageKey,
     UpdatesFilter filter, {
     required int offset,
+    required List<int> excludedMangaIds,
   }) async {
     final page = await repository.getRecentChaptersPage(
       pageNo: pageKey,
       filter: filter,
       offset: offset,
+      excludedMangaIds: excludedMangaIds,
     );
     if (page == null) {
       return (items: <ChapterWithMangaDto>[], hasNextPage: false);
@@ -618,19 +622,35 @@ class UpdatesScreen extends HookConsumerWidget {
     // The fetcher is captured once; read current filters through a holder to avoid stale closures.
     final latestFilter = useRef(filter);
     latestFilter.value = filter;
+    final container = ProviderScope.containerOf(context, listen: false);
+    final excludedMangaIds = useRef<List<int>?>(null);
     late final ServerPagingController<ChapterWithMangaDto> controller;
     controller = useServerPagingController<ChapterWithMangaDto>(
       firstPageKey: 0,
       // Read the repository per request because endpoint switches dispose the captured client.
-      fetchPage: (pageKey) => _fetchPage(
-        ref.read(updatesRepositoryProvider),
-        pageKey,
-        latestFilter.value,
-        offset: controller.items
-                ?.where((row) => matchesUpdatesFilter(row, latestFilter.value))
+      fetchPage: (pageKey) async {
+        final repository = ref.read(updatesRepositoryProvider);
+        final filter = latestFilter.value;
+        final offset =
+            controller.items
+                ?.where((row) => matchesUpdatesFilter(row, filter))
                 .length ??
-            0,
-      ),
+            0;
+        final excluded = excludedMangaIds.value ??
+            await container.read<Future<List<int>>>(
+              droppedUpdatesMangaIdsProvider.future,
+            );
+        if (!screenContext.mounted) {
+          return (items: <ChapterWithMangaDto>[], hasNextPage: false);
+        }
+        return _fetchPage(
+          repository,
+          pageKey,
+          filter,
+          offset: offset,
+          excludedMangaIds: excluded,
+        );
+      },
     );
     // List resets invalidate replies from earlier generations.
     final generation = useRef(0);
@@ -641,7 +661,6 @@ class UpdatesScreen extends HookConsumerWidget {
       controller.refresh();
     }, []);
     // Keep listening under the reader route; widget subscriptions can pause there.
-    final container = ProviderScope.containerOf(context, listen: false);
     useEffect(() {
       final subscription = container.listen(updatesReadRevisionProvider, (_, next) {
         final pages = controller.pages;
@@ -651,6 +670,20 @@ class UpdatesScreen extends HookConsumerWidget {
           controller.value = controller.value.copyWith(pages: patched);
         }
       });
+      return subscription.close;
+    }, [container, controller]);
+    useEffect(() {
+      final subscription = container.listen(droppedUpdatesMangaIdsProvider, (
+        _,
+        next,
+      ) {
+        final ids = next.asData?.value;
+        if (ids == null) return;
+        final previous = excludedMangaIds.value;
+        excludedMangaIds.value = ids;
+        // A changed server filter invalidates all offsets and any in-flight pages.
+        if (previous != null && !listEquals(previous, ids)) resetList();
+      }, fireImmediately: true);
       return subscription.close;
     }, [container, controller]);
     // Custom covers arrive through meta the cached rows were fetched without.
@@ -667,6 +700,8 @@ class UpdatesScreen extends HookConsumerWidget {
     // Use the running-only socket to detect completion; prepend new rows without losing scroll position.
     final lastRunningUpdates = useRef<bool>(false);
     Future<void> liveUpdate() async {
+      final excluded = excludedMangaIds.value;
+      if (excluded == null) return;
       final gen = generation.value;
       final existingIds = {
         for (final item in controller.items ?? <ChapterWithMangaDto>[]) item.id,
@@ -679,6 +714,7 @@ class UpdatesScreen extends HookConsumerWidget {
           () => updatesRepository.getRecentChaptersPage(
             pageNo: pageNo,
             filter: latestFilter.value,
+            excludedMangaIds: excluded,
           ),
         );
         if (generation.value != gen) return;

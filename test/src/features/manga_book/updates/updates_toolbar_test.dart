@@ -17,6 +17,7 @@ import 'package:tsumiru/src/features/library/data/default_category.dart';
 import 'package:tsumiru/src/features/library/presentation/library/widgets/desktop_library_toolbar.dart';
 import 'package:tsumiru/src/features/manga_book/data/updates/updates_repository.dart';
 import 'package:tsumiru/src/features/manga_book/domain/chapter/chapter_model.dart';
+import 'package:tsumiru/src/features/manga_book/presentation/updates/controller/dropped_updates_manga_ids.dart';
 import 'package:tsumiru/src/features/manga_book/presentation/updates/controller/updates_filter_controller.dart';
 import 'package:tsumiru/src/features/manga_book/presentation/updates/updates_screen.dart';
 import 'package:tsumiru/src/global_providers/global_providers.dart';
@@ -35,6 +36,7 @@ class _Updates extends UpdatesRepository {
     int pageNo = 0,
     UpdatesFilter filter = kNoUpdatesFilter,
     int? offset,
+    List<int> excludedMangaIds = const [],
   }) async {
     reads++;
     return (nodes: <ChapterWithMangaDto>[], hasNextPage: false);
@@ -89,6 +91,7 @@ void main() {
       ProviderScope(
         overrides: [
           ...unreachableServerStubs,
+          droppedUpdatesMangaIdsProvider.overrideWith((ref) => const []),
           sharedPreferencesProvider.overrideWithValue(prefs),
           graphQlClientProvider.overrideWith((ref) => client),
           updatesRepositoryProvider.overrideWith((ref) => updates),

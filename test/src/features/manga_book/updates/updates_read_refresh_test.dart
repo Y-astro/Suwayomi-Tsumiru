@@ -7,18 +7,25 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:infinite_scroll_pagination/infinite_scroll_pagination.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:tsumiru/src/features/library/domain/category/category_model.dart';
+import 'package:tsumiru/src/features/library/presentation/category/controller/edit_category_controller.dart';
+import 'package:tsumiru/src/features/library/presentation/library/controller/library_manga_list.dart';
 import 'package:tsumiru/src/features/manga_book/data/manga_book/manga_book_repository.dart';
 import 'package:tsumiru/src/features/manga_book/data/updates/updates_repository.dart';
 import 'package:tsumiru/src/features/manga_book/domain/chapter/chapter_model.dart';
 import 'package:tsumiru/src/features/manga_book/domain/chapter_batch/chapter_batch_model.dart';
+import 'package:tsumiru/src/features/manga_book/domain/manga/manga_model.dart';
 import 'package:tsumiru/src/features/manga_book/domain/update_status/update_status_model.dart';
+import 'package:tsumiru/src/features/manga_book/presentation/updates/controller/dropped_updates_manga_ids.dart';
 import 'package:tsumiru/src/features/manga_book/presentation/updates/controller/updates_filter_controller.dart';
 import 'package:tsumiru/src/features/manga_book/presentation/updates/updates_screen.dart';
 import 'package:tsumiru/src/features/manga_book/presentation/updates/widgets/updates_grid_card.dart';
+import 'package:tsumiru/src/features/offline/data/server_reachability.dart';
 import 'package:tsumiru/src/global_providers/global_providers.dart';
 import 'package:tsumiru/src/l10n/generated/app_localizations.dart';
 import 'package:tsumiru/src/routes/router_config.dart';
 import 'package:tsumiru/src/widgets/manga_cover/grid/manga_cover_grid_tile.dart';
+import 'package:tsumiru/src/widgets/shell/nav_counts.dart';
 
 import '../../../../helpers/unreachable_server_stubs.dart';
 
@@ -78,6 +85,7 @@ class _Updates extends UpdatesRepository {
     int pageNo = 0,
     UpdatesFilter filter = kNoUpdatesFilter,
     int? offset,
+    List<int> excludedMangaIds = const [],
   }) async {
     reads++;
     return (
@@ -111,6 +119,7 @@ class _PagedUpdates extends UpdatesRepository {
     int pageNo = 0,
     UpdatesFilter filter = kNoUpdatesFilter,
     int? offset,
+    List<int> excludedMangaIds = const [],
   }) async {
     final start = offset ?? pageNo * updatesPageSize;
     offsets.add(start);
@@ -130,7 +139,151 @@ class _PagedUpdates extends UpdatesRepository {
   }
 }
 
+class _ReadingCategories extends CategoryController {
+  @override
+  Future<List<CategoryDto>?> build() async => [
+    for (final (id, name) in [(1, 'Reading'), (2, 'Dropped')])
+      CategoryDto.fromJson({
+        '__typename': 'CategoryType',
+        'id': id,
+        'name': name,
+        'order': id,
+        'defaultCategory': false,
+        'includeInDownload': 'UNSET',
+        'includeInUpdate': 'UNSET',
+        'mangas': {'__typename': 'MangaNodeList', 'totalCount': 1},
+        'meta': [],
+      }),
+  ];
+}
+
 void main() {
+  testWidgets(
+    'category changes exclude dropped series from Updates and its count',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final rows = [_row(7, false), _feedRow(8, false)];
+      var category = 1;
+      MangaDto libraryManga(ChapterWithMangaDto row, int categoryId) =>
+          MangaDto.fromJson({
+            ...row.manga.toJson(),
+            'categories': {
+              '__typename': 'CategoryNodeList',
+              'nodes': [
+                {'__typename': 'CategoryType', 'id': categoryId},
+              ],
+            },
+            'chapters': {'__typename': 'ChapterNodeList', 'totalCount': 1},
+            'trackRecords': {'__typename': 'TrackRecordNodeList', 'nodes': []},
+            'user': {
+              ...row.manga.user.toJson(),
+              'bookmarkCount': 0,
+              'downloadCount': 0,
+            },
+          });
+      final pageExclusions = <List<int>>[];
+      final client = GraphQLClient(
+        link: Link.function((request, [forward]) {
+          final filter = request.variables['filter'] as Map;
+          final excluded = (filter['mangaId'] as Map?)?['notIn'] as List? ?? [];
+          final visible = rows.where((row) => !excluded.contains(row.mangaId));
+          final count =
+              request.operation.operationName ==
+              'GetChapterWithMangaPageUnreadCount';
+          if (!count) pageExclusions.add(excluded.cast<int>());
+          return Stream.value(
+            Response(
+              data: {
+                '__typename': 'Query',
+                'chapters': {
+                  '__typename': 'ChapterNodeList',
+                  if (count)
+                    'totalCount': visible.length
+                  else
+                    'nodes': visible.map((row) => row.toJson()).toList(),
+                },
+              },
+              response: {},
+            ),
+          );
+        }),
+        cache: GraphQLCache(),
+        defaultPolicies: DefaultPolicies(
+          query: Policies(fetch: FetchPolicy.noCache),
+        ),
+      );
+      final container = ProviderContainer(
+        overrides: [
+          ...unreachableServerStubs,
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          updatesRepositoryProvider.overrideWithValue(
+            UpdatesRepository(client, client),
+          ),
+          libraryLastUpdatedProvider.overrideWith((ref) async => null),
+          failedUpdateCountProvider.overrideWith((ref) async => 0),
+          updateProgressSocketProvider.overrideWith(
+            (ref) => Stream<UpdateProgressDto?>.value(null),
+          ),
+          serverUnreachableProvider.overrideWithValue(false),
+          viewOfflineNowProvider.overrideWithValue(false),
+          categoryControllerProvider.overrideWith(_ReadingCategories.new),
+          libraryMangaListProvider.overrideWith(
+            (ref) async => [
+              libraryManga(rows.first, category),
+              libraryManga(rows.last, 1),
+            ],
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final nav = container.listen(navCountsProvider, (_, _) {});
+      addTearDown(nav.close);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: const UpdatesScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Fixture series'), findsOneWidget);
+      expect(nav.read(), (library: 2, updates: 2));
+
+      // Both category-edit dialogs invalidate the library after the server confirms the save.
+      category = 2;
+      container.invalidate(libraryMangaListProvider);
+      await tester.pumpAndSettle();
+      expect(find.text('Fixture series'), findsNothing);
+      expect(find.text('Series 8'), findsOneWidget);
+      expect(nav.read(), (library: 2, updates: 1));
+      expect(pageExclusions, [
+        [],
+        [1],
+      ]);
+
+      container.invalidate(libraryMangaListProvider);
+      await tester.pumpAndSettle();
+      expect(pageExclusions, [
+        [],
+        [1],
+      ]);
+
+      category = 1;
+      container.invalidate(libraryMangaListProvider);
+      await tester.pumpAndSettle();
+      expect(find.text('Fixture series'), findsOneWidget);
+      expect(nav.read(), (library: 2, updates: 2));
+      expect(pageExclusions, [
+        [],
+        [1],
+        [],
+      ]);
+    },
+  );
   test('retained finished rows no longer occupy unread or started pages', () {
     final row = _row(7, true);
     expect(matchesUpdatesFilter(row, kNoUpdatesFilter), isTrue);
@@ -286,6 +439,7 @@ void main() {
         final container = ProviderContainer(
           overrides: [
             ...unreachableServerStubs,
+            droppedUpdatesMangaIdsProvider.overrideWith((ref) => const []),
             sharedPreferencesProvider.overrideWithValue(prefs),
             graphQlClientProvider.overrideWith((ref) => client),
             updatesRepositoryProvider.overrideWith((ref) => updates),
@@ -437,6 +591,7 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           ...unreachableServerStubs,
+          droppedUpdatesMangaIdsProvider.overrideWith((ref) => const []),
           sharedPreferencesProvider.overrideWithValue(prefs),
           graphQlClientProvider.overrideWith((ref) => client),
           updatesRepositoryProvider.overrideWith((ref) => updates),

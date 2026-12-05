@@ -124,7 +124,9 @@ class _StubUpdatesRepository extends UpdatesRepository {
   int? count;
 
   @override
-  Future<int?> getUnreadUpdateChapterCount() async => count;
+  Future<int?> getUnreadUpdateChapterCount({
+    List<int> excludedMangaIds = const [],
+  }) async => count;
 }
 
 GraphQLClient _dummyClient() => GraphQLClient(

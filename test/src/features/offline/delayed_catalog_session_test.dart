@@ -113,7 +113,9 @@ class _CountingUpdates extends UpdatesRepository {
   int requests = 0;
 
   @override
-  Future<int?> getUnreadUpdateChapterCount() async {
+  Future<int?> getUnreadUpdateChapterCount({
+    List<int> excludedMangaIds = const [],
+  }) async {
     requests++;
     return count;
   }
